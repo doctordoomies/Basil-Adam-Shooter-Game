@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "packaging/**"
       - "fonts/**"
       - "project.godot"
       - "main.tscn"
@@ -40,7 +41,7 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           dir="$HOME/.local/share/godot/export_templates/4.8.stable"
           mkdir -p "$dir"
-          unzip -jq Godot_v4.8-stable_export_templates.tpz 'templates/windows_release_x86_64*.exe' templates/macos.zip templates/version.txt -d "$dir"
+          unzip -jq Godot_v4.8-stable_export_templates.tpz 'templates/windows_release_x86_64*.exe' templates/macos.zip templates/linux_release.x86_64 templates/linux_release.arm64 templates/version.txt -d "$dir"
       - name: Check game rules and export
         run: |
           mkdir -p "$RUNNER_TEMP/build"
@@ -49,6 +50,13 @@ jobs:
           godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/build/Breakwater.exe"
           godot --headless --export-release "macOS" "$RUNNER_TEMP/build/Breakwater-macOS.zip"
           unzip -t "$RUNNER_TEMP/build/Breakwater-macOS.zip"
+          bash packaging/linux/build.sh "$RUNNER_TEMP/build"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Breakwater-Linux
+          path: "${{ runner.temp }}/build/Breakwater-Linux.tar.gz"
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
           name: Breakwater-Windows
@@ -94,3 +102,27 @@ jobs:
           "$bin" --headless --log-file "$PWD/mac.log" --quit-after 6
           cat mac.log
           if grep -q 'ERROR:' mac.log; then exit 1; fi
+
+  linux:
+    needs: export
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Breakwater-Linux
+      - name: Launch the native build on Fedora 44
+        run: |
+          tar -xzf Breakwater-Linux.tar.gz
+          test -x Breakwater/Play.sh
+          uname -m
+          docker run --rm --network none \
+            -v "$PWD/Breakwater:/game:ro" registry.fedoraproject.org/fedora:44 \
+            /game/Play.sh --headless --quit-after 8 2>&1 | tee run.log
+          grep -q 'Godot Engine' run.log
+          if grep -q 'ERROR:' run.log; then exit 1; fi
+        shell: bash
