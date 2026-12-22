@@ -1,0 +1,95 @@
+name: Desktop game
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "fonts/**"
+      - "project.godot"
+      - "main.tscn"
+      - "icon.svg"
+      - "export_presets.cfg"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install verified Godot 4.8 editor and release templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/4.8-stable"
+          curl --fail --location --retry 3 -O "$base/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --fail --location --retry 3 -O "$base/Godot_v4.8-stable_export_templates.tpz"
+          sha512sum --check - <<'SUMS'
+          3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b  Godot_v4.8-stable_linux.x86_64.zip
+          1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307  Godot_v4.8-stable_export_templates.tpz
+          SUMS
+          unzip -q Godot_v4.8-stable_linux.x86_64.zip
+          mv Godot_v4.8-stable_linux.x86_64 godot
+          chmod +x godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          dir="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$dir"
+          unzip -jq Godot_v4.8-stable_export_templates.tpz 'templates/windows_release_x86_64*.exe' templates/macos.zip templates/version.txt -d "$dir"
+      - name: Check game rules and export
+        run: |
+          mkdir -p ../build
+          godot --headless --import
+          godot --headless --script tests/rules.gd
+          godot --headless --export-release "Windows Desktop" ../build/Breakwater.exe
+          godot --headless --export-release "macOS" ../build/Breakwater-macOS.zip
+          unzip -t ../build/Breakwater-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Breakwater-Windows
+          path: ../build/Breakwater.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Breakwater-macOS
+          path: ../build/Breakwater-macOS.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  windows:
+    needs: export
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Breakwater-Windows
+      - name: Launch the Windows executable without a display
+        shell: pwsh
+        run: |
+          $game = Start-Process -FilePath .\Breakwater.exe -ArgumentList '--headless --log-file win.log --quit-after 6' -Wait -PassThru
+          Get-Content win.log
+          if ($game.ExitCode -ne 0 -or (Select-String -Path win.log -Pattern 'ERROR:')) { throw 'Startup failed' }
+
+  macos:
+    needs: export
+    runs-on: macos-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Breakwater-macOS
+      - name: Check both architectures and launch the app without a display
+        run: |
+          unzip -q Breakwater-macOS.zip
+          bin=Breakwater.app/Contents/MacOS/Breakwater
+          lipo -verify_arch x86_64 arm64 "$bin"
+          codesign --verify --deep --strict Breakwater.app
+          "$bin" --headless --log-file "$PWD/mac.log" --quit-after 6
+          cat mac.log
+          if grep -q 'ERROR:' mac.log; then exit 1; fi
