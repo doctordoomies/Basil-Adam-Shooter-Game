@@ -89,7 +89,7 @@ jobs:
         run: |
           unzip -q Breakwater-macOS.zip
           bin=Breakwater.app/Contents/MacOS/Breakwater
-          lipo -verify_arch x86_64 arm64 "$bin"
+          lipo "$bin" -verify_arch x86_64 arm64
           codesign --verify --deep --strict Breakwater.app
           "$bin" --headless --log-file "$PWD/mac.log" --quit-after 6
           cat mac.log
