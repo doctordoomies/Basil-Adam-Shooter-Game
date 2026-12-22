@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install verified Godot 4.8 editor and release templates
@@ -43,21 +43,21 @@ jobs:
           unzip -jq Godot_v4.8-stable_export_templates.tpz 'templates/windows_release_x86_64*.exe' templates/macos.zip templates/version.txt -d "$dir"
       - name: Check game rules and export
         run: |
-          mkdir -p ../build
+          mkdir -p "$RUNNER_TEMP/build"
           godot --headless --import
           godot --headless --script tests/rules.gd
-          godot --headless --export-release "Windows Desktop" ../build/Breakwater.exe
-          godot --headless --export-release "macOS" ../build/Breakwater-macOS.zip
-          unzip -t ../build/Breakwater-macOS.zip
-      - uses: actions/upload-artifact@v4
+          godot --headless --export-release "Windows Desktop" "$RUNNER_TEMP/build/Breakwater.exe"
+          godot --headless --export-release "macOS" "$RUNNER_TEMP/build/Breakwater-macOS.zip"
+          unzip -t "$RUNNER_TEMP/build/Breakwater-macOS.zip"
+      - uses: actions/upload-artifact@v6
         with:
           name: Breakwater-Windows
-          path: ../build/Breakwater.exe
+          path: "${{ runner.temp }}/build/Breakwater.exe"
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Breakwater-macOS
-          path: ../build/Breakwater-macOS.zip
+          path: "${{ runner.temp }}/build/Breakwater-macOS.zip"
           compression-level: 0
           if-no-files-found: error
 
@@ -66,13 +66,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: Breakwater-Windows
       - name: Launch the Windows executable without a display
         shell: pwsh
         run: |
-          $game = Start-Process -FilePath .\Breakwater.exe -ArgumentList '--headless --log-file win.log --quit-after 6' -Wait -PassThru
+          $log = Join-Path $PWD 'win.log'
+          $game = Start-Process -FilePath .\Breakwater.exe -ArgumentList "--headless --log-file `"$log`" --quit-after 6" -Wait -PassThru
           Get-Content win.log
           if ($game.ExitCode -ne 0 -or (Select-String -Path win.log -Pattern 'ERROR:')) { throw 'Startup failed' }
 
@@ -81,7 +82,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: Breakwater-macOS
       - name: Check both architectures and launch the app without a display
