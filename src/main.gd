@@ -377,11 +377,11 @@ func frames(dt:float):
 	# Bodycam lag: exponential smoothing, frame-rate independent.
 	# Yaw is faster for aiming; pitch and position lag more for body feel.
 	var pos_tau:float=0.09
-	var yaw_tau:float=0.04
+	var yaw_tau:float=0.015
 	var pitch_tau:float=0.07
 	cam_pos=cam_pos.lerp(target_pos,1.0-exp(-dt/pos_tau))
 	cam_rot.x=lerpf(cam_rot.x,target_rot.x,1.0-exp(-dt/pitch_tau))
-	cam_rot.y=lerpf(cam_rot.y,target_rot.y,1.0-exp(-dt/yaw_tau))
+	cam_rot.y=lerp_angle(cam_rot.y,target_rot.y,1.0-exp(-dt/yaw_tau))
 	cam_rot.z=lerpf(cam_rot.z,target_rot.z,1.0-exp(-dt/pitch_tau))
 	camera.position=cam_pos
 	camera.rotation=cam_rot
