@@ -33,6 +33,9 @@ var pack := Node3D.new()
 var team_color:Color
 var shoulder:Color
 var aim_blend := 0.0
+var sprint_blend := 0.0
+var kneel_blend := 0.0
+var clock := 0.0
 
 func dress(a:Unit):
 	a.model=self
@@ -274,61 +277,92 @@ func solve_arm(i:int,target:Vector3,pole:Vector3):
 		n.basis=Basis(Quaternion(Vector3.UP,-dir))
 
 func pose(a:Unit,has_pack:bool,hidden:bool,dt:=1.0/60.0):
-	visible=not hidden and a.fall<1.0
+	visible=not hidden
 	if not visible: return
+	clock+=dt
 	var fall:=a.fall
-	position=a.point()-Y*maxf(0,fall-0.65)*1.7
-	rotation=Vector3(fall*1.35,atan2(-a.facing.x,-a.facing.y),fall*0.31)
+	var topple:=smoothstep(0.25,1.0,fall)
+	position=a.point()-Y*topple*0.05
+	rotation=Vector3(topple*1.42,atan2(-a.facing.x,-a.facing.y),topple*0.2)
 	var speed:=a.vel.length()
 	var stride:=clampf(speed/4.6,0.0,1.0)
-	var sprint:=clampf((speed-5.0)/1.4,0.0,1.0)
+	var sprint:=clampf((speed-4.2)/1.6,0.0,1.0)
 	var phase:=a.walk_phase
-	var moving:=stride
-	# Crouch, kneel to plant/defuse and death buckle.
-	var crouch:=a.crouch
-	if a.interaction>0: crouch=maxf(crouch,minf(1.0,a.interaction*4.0+0.3)*0.85)
-	var buckle:=sin(minf(fall*2.6,1.0)*PI)*0.8
-	crouch=clampf(maxf(crouch,buckle),0.0,1.0)
-	var bob:=absf(cos(phase))*0.03*moving*(1.0-crouch)+0.004*sin(phase*2.0)
-	body.position=Vector3(0,HIP_Y-0.46*crouch+bob,0)
-	# Aim blend: bots raise the carbine only when they have a target or are firing.
-	var target_aim:=1.0 if (a.alive and (a.aim_id>=0 or a.flash>0.02 or a.recoil>0.6)) else 0.0
-	aim_blend=lerpf(aim_blend,target_aim,1.0-exp(-dt*10.0))
+	# Stance blends: tactical squat, one-knee kneel for the objective,
+	# and the knee buckle that starts a death collapse.
+	var kneel_target:=1.0 if (a.interaction>0.0 and a.alive) else 0.0
+	kneel_blend=lerpf(kneel_blend,kneel_target,1.0-exp(-dt*9.0))
+	var kneel:=kneel_blend
+	var squat:=clampf(a.crouch,0.0,1.0)
+	var buckle:=sin(clampf(fall/0.55,0.0,1.0)*PI*0.5)*0.72
+	squat=clampf(maxf(squat,buckle),0.0,1.0)*(1.0-kneel)
+	var gait:=1.0-squat
+	var bob:=absf(cos(phase))*0.028*stride*gait*(1.0-kneel)+0.004*sin(phase*2.0)*gait
+	body.position=Vector3(0,HIP_Y-0.383*squat-0.45*kneel+bob,0)
+	# Weapon state blends: shouldered aim, low ready and across-body sprint carry.
+	var firing:=a.alive and (a.flash>0.02 or a.recoil>0.6)
+	var target_aim:=1.0 if (a.alive and (a.aim_id>=0 or firing)) else 0.0
+	aim_blend=lerpf(aim_blend,target_aim,1.0-exp(-dt*(22.0 if target_aim>aim_blend else 9.0)))
 	if not a.alive: aim_blend=lerpf(aim_blend,0.0,1.0-exp(-dt*14.0))
 	var aim:=aim_blend
-	# Legs: hip swing, knee flex, foot compensation and crouch.
+	var reloading:=a.reload_time>0.0 and a.alive
+	var rl:=clampf(1.0-a.reload_time/float(Gear.STOCK[a.gun][6]),0.0,1.0) if reloading else 0.0
+	var lift:=sin(PI*clampf(rl*1.08,0.0,1.0)) if reloading else 0.0
+	var reach:=smoothstep(0.06,0.34,rl)*(1.0-smoothstep(0.62,0.95,rl)) if reloading else 0.0
+	var pull:=sin(PI*clampf((rl-0.36)/0.34,0.0,1.0))*reach
+	# Sprint carry: weapon lowered across the body unless a shot is coming.
+	var carry_target:=1.0 if (a.alive and sprint>0.45 and target_aim<0.5 and not reloading and squat<0.15 and kneel<0.15) else 0.0
+	sprint_blend=lerpf(sprint_blend,carry_target,1.0-exp(-dt*9.0))
+	var carry:=sprint_blend
+	# Legs: hip swing, knee drive, heel-to-toe plant and stance overrides.
 	for i in 2:
 		var s:=1.0 if i==0 else -1.0
 		var ph:=phase if i==0 else phase+PI
-		var amp:=0.44*stride+0.30*sprint
-		var hip:=sin(ph)*amp+0.95*crouch-0.06*fall
-		var flex:=stride*(0.2+0.9*maxf(0.0,sin(ph+0.85)))+sprint*0.45*maxf(0.0,sin(ph+0.5))+1.9*crouch
+		var amp:=0.42*stride+0.28*sprint
+		var hip:=sin(ph)*amp
+		var flex:=stride*(0.18+0.95*maxf(0.0,sin(ph+0.85)))+sprint*0.42*maxf(0.0,sin(ph+0.5))
+		var plant:=stride*(0.20*maxf(0.0,sin(ph))-0.38*maxf(0.0,-sin(ph)))*gait*(1.0-kneel)
+		# True squat: thighs near horizontal, shins vertical, feet flat.
+		hip=lerp(hip,1.46,squat)
+		flex=lerp(flex,1.46,squat)
+		# One-knee kneel: right knee down, left foot planted forward.
+		var hip_k:=0.25 if i==0 else 1.35
+		var flex_k:=1.82 if i==0 else 2.105
+		var plant_k:=-0.18 if i==0 else 0.0
+		hip=lerp(hip,hip_k,kneel)
+		flex=lerp(flex,flex_k,kneel)
+		plant=lerp(plant,plant_k,kneel)
 		legs[i].rotation.x=hip
 		knees[i].rotation.x=-flex
-		feet[i].rotation.x=-(hip-flex)-0.18*stride*maxf(0.0,-sin(ph))
-		legs[i].rotation.z=-0.025*s-0.05*s*crouch
-	# Torso lean, twist and bob.
-	var lean:=-0.07*stride-0.17*sprint-0.26*crouch+0.2*a.hurt-0.28*minf(fall*2.0,1.0)
-	torso.rotation=Vector3(lean,sin(phase)*0.08*stride,sin(phase)*0.045*stride)
-	# Head stays level and tracks the target slightly.
-	head.rotation.x=-lean*0.8-0.12*aim+0.03*stride
-	head.rotation.y=-sin(phase)*0.04*stride
-	# Gun: ready (muzzle down) blends into a shouldered aim pose.
+		feet[i].rotation.x=-(hip-flex)+plant
+		legs[i].rotation.z=(0.03+0.07*squat+0.05*kneel)*s
+	# Torso lean, twist, hit flinch and collapse.
+	var flinch:=a.hurt
+	var lean:=-0.07*stride*gait-0.20*sprint*gait-0.28*squat-0.36*kneel+0.22*flinch+0.14*topple
+	var twist:=sin(phase)*0.08*stride*gait+0.16*flinch*sin(float(a.idx)*2.3+0.7)
+	var roll:=sin(phase)*0.045*stride*gait+0.20*flinch*sin(float(a.idx)*1.7+2.1)
+	torso.rotation=Vector3(lean,twist,roll)
+	# Head: level horizon, down on the stock when aiming, slow scan when idle.
+	var scan:=sin(clock*0.55+float(a.idx)*1.37)*0.36*clampf(1.0-stride*1.6,0.0,1.0)*(1.0-aim)*(1.0-kneel)
+	head.rotation=Vector3(-lean*0.85-0.12*aim+0.03*stride+0.10*flinch-0.10*kneel-0.18*lift,-sin(phase)*0.04*stride*gait+scan,-roll*0.65)
+	# Gun: low ready, shouldered aim, sprint carry and reload lift.
 	var kick:=minf(a.recoil,2.0)
-	var reloading:=a.reload_time>0.0 and a.alive
-	var rl:=clampf(1.0-a.reload_time/float(Gear.STOCK[a.gun][6]),0.0,1.0) if reloading else 0.0
-	var load_lift:=sin(PI*rl) if reloading else 0.0
 	var ready_pos:=Vector3(0.13,0.36,-0.2)
 	var aim_pos:=Vector3(0.125,0.605,-0.2)
+	var ready_rot:=Vector3(-0.45,0.25,0.10)
+	var aim_rot:=Vector3(0.0,-0.02,0.0)
 	var g_pos:=ready_pos.lerp(aim_pos,aim)
-	var g_rot:=Vector3(-0.45,0.25,0.10).lerp(Vector3(0.0,-0.02,0.0),aim)
-	g_pos+=Vector3(0,0.006+0.01*kick,0.02*kick)
-	g_rot.x+=0.035*kick
-	g_pos+=Vector3(-0.02,-0.11,0.015)*load_lift
-	g_rot+=Vector3(-0.32,0.18,0.28)*load_lift
-	if crouch>0.05 and aim<0.2:
-		g_pos+=Vector3(0,-0.05,0.02)*crouch
-		g_rot.x+=-0.12*crouch
+	var g_rot:=ready_rot.lerp(aim_rot,aim)
+	var low:=maxf(carry,0.85*kneel)
+	g_pos=g_pos.lerp(Vector3(0.22,0.16,-0.02),low)
+	g_rot=g_rot.lerp(Vector3(-0.66,0.5,-0.3),low)
+	g_pos+=Vector3(0,0.006+0.012*kick,0.022*kick)
+	g_rot.x+=0.04*kick
+	g_pos+=Vector3(-0.015,-0.10,0.01)*lift
+	g_rot+=Vector3(0.52,0.22,0.30)*lift
+	if squat>0.05 and aim<0.2:
+		g_pos+=Vector3(0,-0.04,0.01)*squat
+		g_rot.x-=0.14*squat
 	var gx:=Transform3D(Basis.from_euler(g_rot),g_pos)
 	gun.transform=gx
 	flash.position=gx*MUZZLE
@@ -336,16 +370,23 @@ func pose(a:Unit,has_pack:bool,hidden:bool,dt:=1.0/60.0):
 	if flash.visible:
 		flash.rotation.z=randf()*TAU
 		flash.scale=Vector3.ONE*randf_range(0.85,1.2)
-	# Arms follow the gun through two-bone IK. The support hand leaves the
-	# handguard to grab a magazine during reloads.
+	# Arms: two-bone IK to grip and handguard. The support hand leaves for the
+	# magazine during reloads, both hands work the objective when kneeling,
+	# and the free arm pumps during the sprint carry.
 	var right_target:=gx*GRIP+Vector3(0,-0.01,0.015)
 	var left_target:=gx*HANDGUARD
 	if reloading:
-		var mag_target:=gx*Vector3(-0.02,-0.3,0.015)
-		var grip_mix:=clampf(load_lift*1.35,0.0,1.0)
-		left_target=left_target.lerp(mag_target,grip_mix)
-	elif a.interaction>0:
-		left_target=left_target.lerp(gx*Vector3(0,-0.26,0.06),0.5)
+		left_target=left_target.lerp(gx*Vector3(-0.015,-0.255-pull*0.10,0.02),reach)
+	var carry_arm:=clampf(carry-kneel,0.0,1.0)
+	if carry_arm>0.01:
+		var pump:=Vector3(-0.25,0.30+0.03*absf(sin(phase)),-0.02-0.24*sin(phase))
+		left_target=left_target.lerp(pump,carry_arm)
+	if kneel>0.01:
+		var work:=a.interaction*8.0
+		var obj_r:=Vector3(0.11,0.16+0.035*sin(work),-0.34+0.03*cos(work))
+		var obj_l:=Vector3(-0.11,0.14+0.035*sin(work+2.0),-0.35+0.03*cos(work+1.0))
+		right_target=right_target.lerp(obj_r,kneel)
+		left_target=left_target.lerp(obj_l,kneel)
 	solve_arm(0,right_target,Vector3(1.0,-0.9,0.4))
 	solve_arm(1,left_target,Vector3(-1.0,-0.9,0.2))
 	# Planted charge pack.
