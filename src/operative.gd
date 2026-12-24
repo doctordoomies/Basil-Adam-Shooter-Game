@@ -1,96 +1,353 @@
 extends Node3D
+## Procedural tactical operator. The body is built from joint pivots so the
+## pose function can drive a full aim, sprint, crouch, reload and death set.
 const Kit:=preload("res://src/kit.gd")
 const Unit:=preload("res://src/unit.gd")
+const Gear:=preload("res://src/gear.gd")
 const X:=Vector3.RIGHT
 const Y:=Vector3.UP
 const Z:=Vector3.BACK
-const INK:=Color("141e30")
-const ARMOR:=Color("2c3c4c")
-const BELT:=Color("495061")
-const SAND:=Color("b2a081")
+const FOAM:=Color("98f4ec")
+const SKIN_TONES:=[Color("c9946f"),Color("a8704a"),Color("7f5236"),Color("e0b28e"),Color("b9825c")]
+const L1:=0.30
+const L2:=0.29
+const SH_X:=0.225
+const SH_Y:=0.52
+const HIP_Y:=0.94
+const KNEE_X:=0.105
+const GRIP:=Vector3(0,-0.115,0.125)
+const HANDGUARD:=Vector3(0,-0.03,-0.235)
+const MUZZLE:=Vector3(0,0.005,-0.60)
+
+var body := Node3D.new()
 var legs: Array[Node3D]=[]
+var knees: Array[Node3D]=[]
+var feet: Array[Node3D]=[]
 var torso := Node3D.new()
+var head := Node3D.new()
+var gun := Node3D.new()
+var upper: Array[Node3D]=[]
+var lower: Array[Node3D]=[]
 var flash := Node3D.new()
 var pack := Node3D.new()
 var team_color:Color
 var shoulder:Color
+var aim_blend := 0.0
 
 func dress(a:Unit):
 	a.model=self
 	team_color=Color("29edca") if a.team==0 else Color("ff4544")
-	shoulder=Color("177a85") if a.team==0 else Color("bc3641")
-	var cloth:=Color("404b54") if a.team==0 else Color("54424b")
-	var k:Kit
-	for s in [-1,1]:
+	shoulder=Color("1d7f89") if a.team==0 else Color("b23a42")
+	var skin:Color=SKIN_TONES[a.idx % SKIN_TONES.size()]
+	var cloth:=Color("4f5a4c") if a.team==0 else Color("5d4d40")
+	var pants:=Color("39433b") if a.team==0 else Color("443a32")
+	var armor:=Color("3b463f") if a.team==0 else Color("56483a")
+	var helmet:=Color("46503f") if a.team==0 else Color("55493c")
+	var pouch:=Color("6c6a54") if a.team==0 else Color("75604a")
+	var dark:=Color("1e2326")
+	var glove:=Color("2b302c")
+	var boot:=Color("25211d")
+	add_child(body)
+	body.position=Vector3(0,HIP_Y,0)
+	for i in 2:
+		var s:=1.0 if i==0 else -1.0
 		var leg:=Node3D.new()
-		add_child(leg)
+		body.add_child(leg)
+		leg.position=Vector3(KNEE_X*s,0,0)
 		legs.append(leg)
-		leg.position=Vector3(0.14*s,0.88,0)
-		k=Kit.new(leg)
-		k.pipe(Vector3.ZERO,Vector3(s*0.048,-0.423,-0.052),0.122,cloth)
-		k.pipe(Vector3(s*0.048,-0.423,-0.05),Vector3(s*0.055,-0.79,0.01),0.092,INK)
-		k.box(Vector3(s*0.04,-0.43,-0.119),Vector3(0.19,0.19,0.112),BELT,X*0.14)
-		k.box(Vector3(s*0.054,-0.78,-0.045),Vector3(0.207,0.185,0.33),INK)
-		k.box(Vector3(s*0.054,-0.835,-0.048),Vector3(0.216,0.074,0.345),ARMOR)
-		k.box(Vector3(s*0.145,-0.22,-0.016),Vector3(0.087,0.203,0.18),ARMOR)
+		var k:=Kit.new(leg)
+		# Thigh with cargo pocket and a drop holster on the right leg.
+		k.pipe(Vector3(0,0.01,0),Vector3(0,-0.21,0),0.098,pants,12)
+		k.pipe(Vector3(0,-0.21,0),Vector3(0,-0.42,0),0.083,pants,12)
+		k.box(Vector3(s*0.082,-0.22,0.005),Vector3(0.04,0.16,0.135),pants.darkened(0.12))
+		k.box(Vector3(s*0.1,-0.22,0.04),Vector3(0.022,0.055,0.15),dark)
+		if i==1:
+			k.box(Vector3(s*0.105,-0.27,0.0),Vector3(0.05,0.17,0.105),dark)
+			k.box(Vector3(s*0.075,-0.155,0.0),Vector3(0.035,0.04,0.19),dark)
+			k.box(Vector3(s*0.105,-0.19,0.0),Vector3(0.045,0.025,0.16),pouch)
 		k.flush()
-	add_child(torso)
-	k=Kit.new(torso)
-	k.ell(Vector3(0,0.96,0),Vector3(0.54,0.38,0.42),INK)
-	k.box(Vector3(0,1.205,0),Vector3(0.48,0.495,0.337),cloth)
-	k.box(Vector3(0,1.25,-0.098),Vector3(0.5,0.41,0.255),ARMOR)
-	k.box(Vector3(0,0.968,0),Vector3(0.534,0.109,0.408),INK)
-	for j in 4:
-		k.box(Vector3(-0.17+j*0.114,1.125,-0.24),Vector3(0.097,0.165,0.1),BELT)
-	k.box(Vector3(0,1.26,0.176),Vector3(0.421,0.424,0.188),INK)
-	k.box(Vector3(0,1.348,0.273),Vector3(0.36,0.055,0.015),team_color,Vector3.ZERO,2)
+		var knee:=Node3D.new()
+		leg.add_child(knee)
+		knee.position=Vector3(0,-0.43,0)
+		knees.append(knee)
+		k=Kit.new(knee)
+		# Knee pad and shin.
+		k.ell(Vector3(0,0.0,-0.02),Vector3(0.145,0.17,0.125),Color("2c3230"))
+		k.box(Vector3(0,-0.005,-0.082),Vector3(0.1,0.115,0.04),Color("3a413d"))
+		k.pipe(Vector3(0,-0.02,0),Vector3(0,-0.30,0),0.08,pants,12)
+		k.pipe(Vector3(0,-0.30,0),Vector3(0,-0.41,0),0.064,pants.darkened(0.08),12)
+		k.tube(Vector3(0,-0.34,0),0.072,0.075,boot,Vector3.ZERO,12)
+		k.flush()
+		var foot:=Node3D.new()
+		knee.add_child(foot)
+		foot.position=Vector3(0,-0.42,0)
+		feet.append(foot)
+		k=Kit.new(foot)
+		k.box(Vector3(0,-0.04,-0.06),Vector3(0.115,0.105,0.29),boot)
+		k.ell(Vector3(0,-0.045,-0.185),Vector3(0.115,0.09,0.115),boot)
+		k.box(Vector3(0,-0.078,-0.06),Vector3(0.128,0.032,0.305),dark)
+		k.box(Vector3(0,-0.012,-0.115),Vector3(0.095,0.02,0.11),Color("3d342c"))
+		for j in 4:
+			k.box(Vector3(0,0.004+j*0.012,-0.18+j*0.022),Vector3(0.082,0.006,0.012),Color("5c4d3d"))
+		k.flush()
+	# Torso and pelvis.
+	body.add_child(torso)
+	var k:=Kit.new(torso)
+	k.ell(Vector3(0,0.02,0),Vector3(0.36,0.26,0.27),pants)
+	k.box(Vector3(0,0.1,0),Vector3(0.365,0.07,0.275),Color("232729"))
+	k.box(Vector3(0,0.1,-0.142),Vector3(0.06,0.055,0.02),Color("6f756f"))
 	for s in [-1,1]:
-		k.box(Vector3(0.205*s,1.34,-0.208),Vector3(0.065,0.26,0.061),shoulder)
-		k.ell(Vector3(0.303*s,1.358,0),Vector3(0.234,0.255,0.307),shoulder)
-		var elbow:=Vector3(0.366*s,1.1,-0.129)
-		var hand:=Vector3(0.11+0.038*s,1.315,-0.548+s*0.218)
-		k.pipe(Vector3(0.311*s,1.329,0),elbow,0.093,cloth)
-		k.pipe(Vector3(0.321*s,1.298,-0.018),Vector3(0.34*s,1.239,-0.053),0.102,team_color,10,2)
-		k.pipe(elbow,hand,0.082,ARMOR)
-		k.ell(hand,Vector3(0.164,0.157,0.184),INK)
-		for d in [-1,1]:
-			k.box(Vector3(s*0.12,1.312,0.286*d),Vector3(0.155,0.053,0.022),team_color,Z*s*0.48,2)
-	k.tube(Vector3(0,1.48,0),0.117,0.19,INK)
-	k.ell(Vector3(0,1.613,-0.025),Vector3(0.35,0.391,0.37),INK)
-	k.ell(Vector3(0,1.735,-0.008),Vector3(0.41,0.28,0.451),ARMOR)
-	k.box(Vector3(0,1.688,-0.107),Vector3(0.391,0.066,0.304),INK)
-	k.box(Vector3(0,1.64,-0.198),Vector3(0.3,0.077,0.043),Color("ffb440") if a.team else FOAM,Vector3.ZERO,2)
-	k.box(Vector3(0,1.545,-0.17),Vector3(0.168,0.138,0.107),BELT)
+		k.box(Vector3(0.155*s,0.03,0.055),Vector3(0.075,0.13,0.11),pouch)
+		k.box(Vector3(0.13*s,0.03,-0.115),Vector3(0.06,0.11,0.045),pouch.darkened(0.08))
+	k.ell(Vector3(0,0.27,0),Vector3(0.365,0.36,0.255),cloth)
+	k.ell(Vector3(0,0.47,0),Vector3(0.47,0.33,0.275),cloth)
+	k.tube(Vector3(0,0.625,0),0.085,0.11,Color("2a2f2c"),Vector3.ZERO,12)
+	# Plate carrier: front and back plates with cummerbund.
+	k.box(Vector3(0,0.37,-0.118),Vector3(0.36,0.35,0.09),armor)
+	k.box(Vector3(0,0.475,-0.132),Vector3(0.31,0.16,0.055),armor.lightened(0.08))
+	k.box(Vector3(0,0.365,0.125),Vector3(0.34,0.37,0.085),armor)
+	k.box(Vector3(0,0.49,-0.162),Vector3(0.1,0.035,0.012),team_color,Vector3.ZERO,2)
 	for s in [-1,1]:
-		k.tube(Vector3(s*0.187,1.636,0),0.094,0.073,shoulder,Z*PI/2)
-	k.box(Vector3(0.115,1.383,-0.503),Vector3(0.103,0.135,0.86),INK)
-	k.box(Vector3(0.115,1.403,-0.65),Vector3(0.108,0.064,0.412),BELT)
-	k.box(Vector3(0.115,1.481,-0.388),Vector3(0.092,0.094,0.152),INK)
-	k.box(Vector3(0.115,1.244,-0.548),Vector3(0.078,0.203,0.115),INK,X*0.24)
-	k.pipe(Vector3(0.115,1.394,-0.919),Vector3(0.115,1.394,-1.071),0.027,INK)
+		k.box(Vector3(0.185*s,0.33,0.01),Vector3(0.045,0.25,0.225),armor.darkened(0.12))
+		k.box(Vector3(0.12*s,0.5,-0.165),Vector3(0.06,0.19,0.03),armor.darkened(0.06))
+		k.box(Vector3(0.12*s,0.5,0.145),Vector3(0.06,0.19,0.03),armor.darkened(0.06))
+		k.bar(Vector3(0.12*s,0.565,-0.12),Vector3(0.12*s,0.565,0.11),0.065,0.035,armor.darkened(0.04))
+	for x in [-0.108,0,0.108]:
+		k.box(Vector3(x,0.24,-0.18),Vector3(0.095,0.17,0.062),pouch)
+		k.box(Vector3(x,0.305,-0.2),Vector3(0.1,0.05,0.04),pouch.darkened(0.14))
+		k.box(Vector3(x,0.335,-0.18),Vector3(0.062,0.07,0.03),Color("2b2f31"))
+		k.box(Vector3(x,0.155,-0.205),Vector3(0.018,0.02,0.02),Color("8a8f88"))
+	# Radio and antenna on the left chest.
+	k.box(Vector3(-0.155,0.405,-0.178),Vector3(0.06,0.13,0.048),dark)
+	k.box(Vector3(-0.155,0.425,-0.205),Vector3(0.045,0.06,0.012),Color("394246"))
+	k.pipe(Vector3(-0.168,0.47,-0.175),Vector3(-0.185,0.7,-0.13),0.007,dark,8)
+	# Hydration pack on the back.
+	k.box(Vector3(0,0.38,0.2),Vector3(0.27,0.3,0.11),pouch.darkened(0.16))
+	k.box(Vector3(0,0.46,0.255),Vector3(0.18,0.08,0.02),pouch)
+	for s in [-1,1]:
+		k.box(Vector3(0.09*s,0.52,0.165),Vector3(0.035,0.12,0.075),dark)
+	k.pipe(Vector3(0.11,0.58,0.155),Vector3(0.15,0.48,-0.175),0.008,dark,8)
 	k.flush()
-	torso.add_child(flash)
-	flash.position=Vector3(0.115,1.394,-1.11)
-	k=Kit.new(flash,2)
-	k.ell(Vector3.ZERO,Vector3(0.178,0.165,0.386),Color("ffda68"))
+	# Head pivot at the collar.
+	torso.add_child(head)
+	head.position=Vector3(0,0.66,0)
+	k=Kit.new(head)
+	k.tube(Vector3(0,0.02,0),0.058,0.1,skin.darkened(0.08),Vector3.ZERO,12)
+	k.ell(Vector3(0,0.125,0),Vector3(0.192,0.235,0.21),skin)
+	k.ell(Vector3(0,0.075,0.02),Vector3(0.185,0.2,0.2),Color("2a2f2c"))
+	k.ell(Vector3(0,0.045,-0.04),Vector3(0.15,0.115,0.165),skin)
+	k.ell(Vector3(0,0.094,-0.108),Vector3(0.036,0.055,0.045),skin.darkened(0.05))
+	for s in [-1,1]:
+		k.ell(Vector3(0.1*s,0.105,0.005),Vector3(0.03,0.06,0.042),skin.darkened(0.06))
+		k.ell(Vector3(0.042*s,0.127,-0.087),Vector3(0.027,0.011,0.016),Color("ddd5c8"))
+		k.ell(Vector3(0.041*s,0.127,-0.096),Vector3(0.011,0.011,0.009),Color("2b1f14"))
+		k.box(Vector3(0.043*s,0.134,-0.09),Vector3(0.033,0.009,0.016),skin.darkened(0.15))
+		k.box(Vector3(0.045*s,0.15,-0.088),Vector3(0.052,0.01,0.02),Color("2c2018"))
+	k.box(Vector3(0,0.02,-0.092),Vector3(0.052,0.013,0.028),Color("6e3a35"))
+	if a.idx % 3 == 0:
+		k.ell(Vector3(0,0.035,-0.015),Vector3(0.172,0.135,0.185),Color("35271d"))
+		k.ell(Vector3(0,0.062,-0.062),Vector3(0.145,0.1,0.135),Color("3a2b20"))
+		k.ell(Vector3(0,0.085,-0.095),Vector3(0.034,0.045,0.04),skin.darkened(0.08))
+	# High-cut helmet with rails, NVG mount and goggles stowed on the brow.
+	k.ell(Vector3(0,0.208,0.008),Vector3(0.248,0.205,0.268),helmet)
+	k.box(Vector3(0,0.168,0.0),Vector3(0.246,0.04,0.262),helmet.darkened(0.16))
+	k.box(Vector3(0,0.196,-0.098),Vector3(0.2,0.05,0.06),helmet.darkened(0.08))
+	for s in [-1,1]:
+		k.box(Vector3(0.118*s,0.178,-0.015),Vector3(0.022,0.036,0.165),dark)
+		k.box(Vector3(0.128*s,0.178,-0.01),Vector3(0.008,0.02,0.11),Color("6f756f"))
+		k.bar(Vector3(0.095*s,0.145,0.0),Vector3(0.062*s,-0.005,-0.02),0.018,0.012,dark)
+		k.box(Vector3(0.07*s,0.207,0.06),Vector3(0.03,0.02,0.055),armor.lightened(0.12))
+	k.box(Vector3(0,0.228,-0.13),Vector3(0.058,0.055,0.032),dark)
+	k.box(Vector3(0,0.228,-0.148),Vector3(0.036,0.036,0.012),Color("596066"))
+	k.box(Vector3(0,0.185,-0.13),Vector3(0.175,0.05,0.036),dark)
+	k.box(Vector3(0,0.185,-0.15),Vector3(0.145,0.032,0.01),Color("1e3440"),Vector3.ZERO,5)
+	k.box(Vector3(0.07,0.255,0.02),Vector3(0.03,0.008,0.04),team_color,Vector3.ZERO,2)
 	k.flush()
+	# Gun node: a realistic carbine built around the receiver origin.
+	torso.add_child(gun)
+	k=Kit.new(gun)
+	gun_model(k)
+	k.flush()
+	# Arms: independent upper and lower segment nodes solved to the weapon.
+	for i in 2:
+		var up:=Node3D.new()
+		torso.add_child(up)
+		upper.append(up)
+		var s:=1.0 if i==0 else -1.0
+		k=Kit.new(up)
+		k.ell(Vector3(0,0.0,0),Vector3(0.155,0.15,0.165),armor.lightened(0.06))
+		k.pipe(Vector3(0,-0.03,0),Vector3(0,-0.29,0),0.065,cloth,12)
+		k.tube(Vector3(0,-0.165,0),0.068,0.04,team_color,Vector3.ZERO,12)
+		k.ell(Vector3(0,-0.29,0),Vector3(0.12,0.125,0.125),Color("2c3230"))
+		k.flush()
+		var lo:=Node3D.new()
+		torso.add_child(lo)
+		lower.append(lo)
+		k=Kit.new(lo)
+		k.pipe(Vector3(0,0.005,0),Vector3(0,-0.1,0),0.058,cloth,12)
+		k.pipe(Vector3(0,-0.1,0),Vector3(0,-0.25,0),0.05,glove,12)
+		k.tube(Vector3(0,-0.1,0),0.061,0.04,glove.darkened(0.12),Vector3.ZERO,12)
+		k.ell(Vector3(0,-0.31,0),Vector3(0.088,0.13,0.105),glove)
+		k.box(Vector3(0,-0.318,-0.035),Vector3(0.09,0.045,0.055),Color("3a403a"))
+		k.ell(Vector3(0.012,-0.275,0.04),Vector3(0.045,0.075,0.045),glove)
+		k.flush()
+	# Planted charge pack (only shown on the carrier).
 	torso.add_child(pack)
+	pack.position=Vector3(0,0.34,0.27)
 	k=Kit.new(pack)
-	k.box(Vector3(0,1.217,0.341),Vector3(0.34,0.324,0.14),Color("e78725"))
-	k.box(Vector3(0,1.217,0.419),Vector3(0.194,0.119,0.02),Color("fff5aa"),Vector3.ZERO,2)
+	k.box(Vector3(0,0,0),Vector3(0.3,0.32,0.125),Color("e78725"))
+	k.box(Vector3(0,0.015,0.07),Vector3(0.19,0.12,0.02),Color("fff5aa"),Vector3.ZERO,2)
+	k.box(Vector3(0,0.07,0.0),Vector3(0.31,0.05,0.14),Color("2a2f2c"))
+	k.box(Vector3(-0.09,0.15,0.0),Vector3(0.02,0.02,0.02),team_color,Vector3.ZERO,2)
 	k.flush()
+	# Muzzle flash.
+	torso.add_child(flash)
+	k=Kit.new(flash,2)
+	k.ell(Vector3.ZERO,Vector3(0.19,0.18,0.42),Color("ffda68"))
+	k.ell(Vector3(0,0,-0.08),Vector3(0.1,0.1,0.36),Color("fff6c0"))
+	k.flush()
+	flash.visible=false
+	pose(a,false,false,0.016)
 
-const FOAM:=Color("98f4ec")
-func pose(a:Unit,has_pack:bool,hidden:bool):
+func gun_model(k:Kit):
+	var metal:=Color("22282a")
+	var dark:=Color("14181a")
+	var steel:=Color("4b5559")
+	var furniture:=Color("2f3b35") if shoulder.g>shoulder.r else Color("3b342c")
+	# Receiver, rail, handguard.
+	k.box(Vector3(0,0,0.06),Vector3(0.058,0.088,0.3),metal)
+	k.box(Vector3(0,0.05,0.05),Vector3(0.05,0.02,0.4),dark)
+	for j in 17:
+		k.box(Vector3(0,0.062,0.215-j*0.022),Vector3(0.056,0.012,0.012),metal.darkened(0.15))
+	k.box(Vector3(0,0.004,-0.23),Vector3(0.058,0.064,0.27),furniture)
+	for j in 6:
+		k.box(Vector3(0.031,0.018,-0.12-j*0.036),Vector3(0.008,0.018,0.026),dark)
+		k.box(Vector3(-0.031,0.018,-0.12-j*0.036),Vector3(0.008,0.018,0.026),dark)
+	k.box(Vector3(0,-0.03,-0.23),Vector3(0.05,0.02,0.25),dark)
+	# Stock and butt pad.
+	k.box(Vector3(0,-0.002,0.27),Vector3(0.046,0.082,0.16),furniture)
+	k.box(Vector3(0,-0.025,0.352),Vector3(0.052,0.125,0.028),dark)
+	k.box(Vector3(0,0.03,0.27),Vector3(0.036,0.03,0.12),furniture.lightened(0.06))
+	# Pistol grip, trigger guard, magazine.
+	k.pipe(Vector3(0,-0.05,0.1),Vector3(0,-0.155,0.135),0.02,dark,10)
+	k.box(Vector3(0,-0.115,0.128),Vector3(0.042,0.1,0.055),furniture,Vector3(-0.26,0,0))
+	k.box(Vector3(0,-0.045,0.085),Vector3(0.046,0.012,0.075),dark)
+	k.box(Vector3(0,-0.13,0.0),Vector3(0.044,0.16,0.078),dark,Vector3(0.1,0,0))
+	k.box(Vector3(0,-0.205,-0.005),Vector3(0.048,0.02,0.082),steel,Vector3(0.1,0,0))
+	# Barrel, gas block and muzzle brake.
+	k.pipe(Vector3(0,0.008,-0.36),Vector3(0,0.008,-0.585),0.013,dark,10)
+	k.box(Vector3(0,0.012,-0.4),Vector3(0.03,0.048,0.035),steel)
+	k.pipe(Vector3(0,0.008,-0.585),Vector3(0,0.008,-0.625),0.022,steel,10)
+	for j in 3:
+		k.tube(Vector3(0,0.008,-0.59-j*0.011),0.024,0.005,dark,X*PI*0.5,10)
+	# Ejection port, forward assist, charging handle.
+	k.box(Vector3(0.03,0.015,0.035),Vector3(0.008,0.022,0.075),steel)
+	k.box(Vector3(0.033,0.024,0.0),Vector3(0.012,0.012,0.028),dark)
+	k.box(Vector3(-0.03,0.02,0.08),Vector3(0.01,0.03,0.02),dark)
+	k.box(Vector3(0,0.03,0.205),Vector3(0.07,0.014,0.03),steel)
+	# Optic with mount base and lens tint.
+	k.box(Vector3(0,0.075,0.02),Vector3(0.04,0.03,0.13),dark)
+	k.pipe(Vector3(0,0.108,-0.045),Vector3(0,0.108,0.085),0.032,dark,12)
+	k.tube(Vector3(0,0.108,-0.048),0.035,0.014,steel,X*PI*0.5,12)
+	k.tube(Vector3(0,0.108,0.087),0.034,0.008,Color("3a6d7a"),X*PI*0.5,12)
+	k.box(Vector3(0,0.142,0.02),Vector3(0.022,0.022,0.03),dark)
+	k.box(Vector3(0,0.095,-0.15),Vector3(0.012,0.045,0.02),dark)
+	k.box(Vector3(0,0.122,-0.15),Vector3(0.007,0.008,0.012),Color("57ffcc"),Vector3.ZERO,2)
+
+func solve_arm(i:int,target:Vector3,pole:Vector3):
+	var s:=1.0 if i==0 else -1.0
+	var origin:=Vector3(SH_X*s,SH_Y,0)
+	var d:=target-origin
+	var dist:=clampf(d.length(),absf(L1-L2)+0.01,L1+L2-0.005)
+	var u:=d.normalized()
+	var a:=(L1*L1-L2*L2+dist*dist)/(2*dist)
+	var h:=sqrt(maxf(0.0,L1*L1-a*a))
+	var p:=pole-u*pole.dot(u)
+	if p.length()<0.01: p=Vector3(s,0,0)
+	p=p.normalized()
+	var elbow:=origin+u*a+p*h
+	var wrist:=origin+u*dist
+	for pair in [[upper[i],origin,elbow],[lower[i],elbow,wrist]]:
+		var n:Node3D=pair[0]
+		var dir:Vector3=(pair[2]-pair[1]).normalized()
+		n.position=pair[1]
+		n.basis=Basis(Quaternion(Vector3.UP,-dir))
+
+func pose(a:Unit,has_pack:bool,hidden:bool,dt:=1.0/60.0):
 	visible=not hidden and a.fall<1.0
 	if not visible: return
-	position=a.point()-Y*maxf(0,a.fall-0.65)*1.7
-	rotation=Vector3(a.fall*1.35,atan2(-a.facing.x,-a.facing.y),a.fall*0.31)
-	flash.visible=a.flash>0.015 and a.alive
-	pack.visible=has_pack
-	var stride:=minf(1,a.vel.length()/3.5)
+	var fall:=a.fall
+	position=a.point()-Y*maxf(0,fall-0.65)*1.7
+	rotation=Vector3(fall*1.35,atan2(-a.facing.x,-a.facing.y),fall*0.31)
+	var speed:=a.vel.length()
+	var stride:=clampf(speed/4.6,0.0,1.0)
+	var sprint:=clampf((speed-5.0)/1.4,0.0,1.0)
+	var phase:=a.walk_phase
+	var moving:=stride
+	# Crouch, kneel to plant/defuse and death buckle.
+	var crouch:=a.crouch
+	if a.interaction>0: crouch=maxf(crouch,minf(1.0,a.interaction*4.0+0.3)*0.85)
+	var buckle:=sin(minf(fall*2.6,1.0)*PI)*0.8
+	crouch=clampf(maxf(crouch,buckle),0.0,1.0)
+	var bob:=absf(cos(phase))*0.03*moving*(1.0-crouch)+0.004*sin(phase*2.0)
+	body.position=Vector3(0,HIP_Y-0.46*crouch+bob,0)
+	# Aim blend: bots raise the carbine only when they have a target or are firing.
+	var target_aim:=1.0 if (a.alive and (a.aim_id>=0 or a.flash>0.02 or a.recoil>0.6)) else 0.0
+	aim_blend=lerpf(aim_blend,target_aim,1.0-exp(-dt*10.0))
+	if not a.alive: aim_blend=lerpf(aim_blend,0.0,1.0-exp(-dt*14.0))
+	var aim:=aim_blend
+	# Legs: hip swing, knee flex, foot compensation and crouch.
 	for i in 2:
-		legs[i].rotation.x=sin(a.walk_phase)*0.50*stride*(1 if i==0 else -1)
-	torso.position.y=absf(cos(a.walk_phase))*0.036*stride-0.22*minf(a.interaction,1)
-	torso.rotation.x=-0.055*stride+0.15*a.hurt
-	torso.rotation.z=sin(a.walk_phase)*0.045*stride
+		var s:=1.0 if i==0 else -1.0
+		var ph:=phase if i==0 else phase+PI
+		var amp:=0.44*stride+0.30*sprint
+		var hip:=sin(ph)*amp+0.95*crouch-0.06*fall
+		var flex:=stride*(0.2+0.9*maxf(0.0,sin(ph+0.85)))+sprint*0.45*maxf(0.0,sin(ph+0.5))+1.9*crouch
+		legs[i].rotation.x=hip
+		knees[i].rotation.x=-flex
+		feet[i].rotation.x=-(hip-flex)-0.18*stride*maxf(0.0,-sin(ph))
+		legs[i].rotation.z=-0.025*s-0.05*s*crouch
+	# Torso lean, twist and bob.
+	var lean:=-0.07*stride-0.17*sprint-0.26*crouch+0.2*a.hurt-0.28*minf(fall*2.0,1.0)
+	torso.rotation=Vector3(lean,sin(phase)*0.08*stride,sin(phase)*0.045*stride)
+	# Head stays level and tracks the target slightly.
+	head.rotation.x=-lean*0.8-0.12*aim+0.03*stride
+	head.rotation.y=-sin(phase)*0.04*stride
+	# Gun: ready (muzzle down) blends into a shouldered aim pose.
+	var kick:=minf(a.recoil,2.0)
+	var reloading:=a.reload_time>0.0 and a.alive
+	var rl:=clampf(1.0-a.reload_time/float(Gear.STOCK[a.gun][6]),0.0,1.0) if reloading else 0.0
+	var load_lift:=sin(PI*rl) if reloading else 0.0
+	var ready_pos:=Vector3(0.13,0.36,-0.2)
+	var aim_pos:=Vector3(0.125,0.605,-0.2)
+	var g_pos:=ready_pos.lerp(aim_pos,aim)
+	var g_rot:=Vector3(-0.45,0.25,0.10).lerp(Vector3(0.0,-0.02,0.0),aim)
+	g_pos+=Vector3(0,0.006+0.01*kick,0.02*kick)
+	g_rot.x+=0.035*kick
+	g_pos+=Vector3(-0.02,-0.11,0.015)*load_lift
+	g_rot+=Vector3(-0.32,0.18,0.28)*load_lift
+	if crouch>0.05 and aim<0.2:
+		g_pos+=Vector3(0,-0.05,0.02)*crouch
+		g_rot.x+=-0.12*crouch
+	var gx:=Transform3D(Basis.from_euler(g_rot),g_pos)
+	gun.transform=gx
+	flash.position=gx*MUZZLE
+	flash.visible=a.flash>0.015 and a.alive
+	if flash.visible:
+		flash.rotation.z=randf()*TAU
+		flash.scale=Vector3.ONE*randf_range(0.85,1.2)
+	# Arms follow the gun through two-bone IK. The support hand leaves the
+	# handguard to grab a magazine during reloads.
+	var right_target:=gx*GRIP+Vector3(0,-0.01,0.015)
+	var left_target:=gx*HANDGUARD
+	if reloading:
+		var mag_target:=gx*Vector3(-0.02,-0.3,0.015)
+		var grip_mix:=clampf(load_lift*1.35,0.0,1.0)
+		left_target=left_target.lerp(mag_target,grip_mix)
+	elif a.interaction>0:
+		left_target=left_target.lerp(gx*Vector3(0,-0.26,0.06),0.5)
+	solve_arm(0,right_target,Vector3(1.0,-0.9,0.4))
+	solve_arm(1,left_target,Vector3(-1.0,-0.9,0.2))
+	# Planted charge pack.
+	pack.visible=has_pack
+	if has_pack: pack.position=Vector3(0,0.34,0.27)

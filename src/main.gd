@@ -334,7 +334,7 @@ func frames(dt:float):
 	zoom=ads if mine and a.alive else 0
 	camera.fov=lerpf(73.0,Gear.STOCK[a.gun][8],zoom)
 	for b in units:
-		b.model.pose(b,carrier==b.idx and not planted,b.idx==spectator)
+		b.model.pose(b,carrier==b.idx and not planted,b.idx==spectator,dt)
 	weapon.visible=a.alive
 	weapon.pose(a,zoom,time,dt,swap if mine else 0.0)
 	gun_light.visible=a.flash>0.02
