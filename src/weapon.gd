@@ -364,7 +364,8 @@ func pose(a,zoom:float,t:float,dt:float,switch:float):
 	var loading:=0.0
 	if a.reload_time>0: loading=sin(PI*clampf(1.0-a.reload_time/float(Gear.STOCK[id][6]),0,1))
 	var base:=Vector3(0.22,-0.13,-0.52) if id>=4 else Vector3(0.16,-0.09,-0.44)
-	var hip:=Vector3(-0.14,0.16,-0.06) if id>=4 else Vector3(0.05,0.04,-0.04)
+	# Barrel runs level with the shot line; only a small inward yaw toward the crosshair.
+	var hip:=Vector3(0.015,0.10,-0.05) if id>=4 else Vector3(0.015,0.04,-0.04)
 	var aimed:=Vector3(0,-AIM_Y,-0.40) if id>=4 else Vector3(0,-HG_AIM_Y,-0.34)
 	var lower:=maxf(switch/0.27,1.0 if a.interaction>0 else 0.0)
 	var push:=maxf(a.flash*0.32,minf(0.03,a.recoil*0.005))
