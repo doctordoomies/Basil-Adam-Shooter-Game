@@ -1,15 +1,15 @@
 extends Node3D
 const Kit := preload("res://src/kit.gd")
 const Arena := preload("res://src/arena.gd")
-const INK := Color("263e4c")
-const SLATE := Color("466170")
-const SHELL := Color("f6e9ce")
-const SUN := Color("ffaf35")
-const AQUA := Color("118c97")
-const RED := Color("e25534")
-const NAVY := Color("174968")
-const FOAM := Color("84e1d8")
-const WHITE := Color("fffef2")
+const INK := Color("2a3a42")
+const SLATE := Color("4b5c63")
+const SHELL := Color("e4d5b8")
+const SUN := Color("de9a3c")
+const AQUA := Color("33787c")
+const RED := Color("a9523a")
+const NAVY := Color("27445a")
+const FOAM := Color("86b3ac")
+const WHITE := Color("ece6d4")
 const Y := Vector3.UP
 const X := Vector3.RIGHT
 const Z := Vector3.BACK
@@ -30,7 +30,7 @@ func build(arena:Arena):
 		match arena.styles[i]:
 			"crate": crate(p,s)
 			"blue_bin": container(p,s,NAVY)
-			"orange_bin": container(p,s,Color("d45c30"))
+			"orange_bin": container(p,s,Color("b35834"))
 			var theme: building(p,s,theme,i)
 	for i in 2:
 		site(i)
@@ -50,38 +50,49 @@ func lighting():
 	e.sky.sky_material=sm
 	e.sky.radiance_size=Sky.RADIANCE_SIZE_64
 	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color=Color("c0d7f9")
-	e.ambient_light_energy=0.45
+	e.ambient_light_color=Color("9db4cc")
+	e.ambient_light_energy=0.40
 	e.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
-	e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure=0.98
-	e.tonemap_white=3.7
+	e.tonemap_mode=Environment.TONE_MAPPER_ACES
+	e.tonemap_exposure=1.0
+	e.tonemap_white=5.0
 	e.fog_enabled=true
-	e.fog_light_color=Color("ffe7c2")
-	e.fog_density=0.0021
-	e.fog_sky_affect=0.06
-	e.fog_sun_scatter=0.3
+	e.fog_light_color=Color("dfd0b8")
+	e.fog_density=0.0030
+	e.fog_sky_affect=0.10
+	e.fog_sun_scatter=0.42
+	e.fog_aerial_perspective=0.5
+	# Soft bloom on sunlit concrete and a warm dust haze.
+	e.glow_enabled=true
+	e.glow_intensity=0.30
+	e.glow_bloom=0.05
+	e.glow_hdr_threshold=1.05
+	e.ssao_enabled=true
+	e.ssao_radius=1.1
+	e.ssao_intensity=1.5
+	e.ssao_light_affect=0.15
 	light.environment=e
 	add_child(light)
 	sun=DirectionalLight3D.new()
 	add_child(sun)
-	sun.light_color=Color("ffefd4")
-	sun.light_energy=1.04
-	sun.position=Vector3(28,42,-32)
+	sun.light_color=Color("ffd9ad")
+	sun.light_energy=1.22
+	# Late afternoon sun about 30 degrees above the horizon for long shadows.
+	sun.position=Vector3(34,26,-30)
 	sun.look_at(Vector3.ZERO)
 	sun.shadow_enabled=true
-	sun.shadow_bias=0.061
-	sun.shadow_normal_bias=1.8
-	sun.directional_shadow_max_distance=66.0
+	sun.shadow_bias=0.05
+	sun.shadow_normal_bias=1.5
+	sun.directional_shadow_max_distance=70.0
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1=0.28
 	sun.directional_shadow_blend_splits=true
 
 func flooring():
-	k.box(Vector3(0,-0.2,0),Vector3(52,0.38,60),Color("887b6b"))
+	k.box(Vector3(0,-0.2,0),Vector3(52,0.38,60),Color("7b7062"))
 	for x in range(-6,6):
 		for z in range(-7,7):
-			var tone:=Color("cbbfa9").darkened(rng.randf_range(0,0.074))
+			var tone:=Color("b6ab95").darkened(rng.randf_range(0,0.095))
 			k.box(Vector3(x*4+2,-0.055,z*4+2),Vector3(3.98,0.11,3.98),tone,Vector3.ZERO,4)
 	for side in [-1,1]:
 		for j in 2:
@@ -103,7 +114,7 @@ func flooring():
 func site(i:int):
 	var v:Vector2 = Arena.SITES[i]
 	var origin:=Vector3(v.x,0.032,v.y)
-	var c:=Color("ef6529") if i==0 else AQUA
+	var c:=Color("d2612e") if i==0 else AQUA
 	var letter:="A" if i==0 else "B"
 	for j in 40:
 		var a:=TAU*j/40
@@ -122,7 +133,7 @@ func site(i:int):
 
 func wayfinding():
 	for i in [-1,1]:
-		var c:=Color("f36132") if i<0 else AQUA
+		var c:=Color("c85834") if i<0 else AQUA
 		var x:float = -6.25 if i<0 else 6.25
 		var z:=19.38
 		k.box(Vector3(x,3.22,z),Vector3(3.8,1.66,0.14),INK)
@@ -143,8 +154,8 @@ func wayfinding():
 			k.box(Vector3(sign_x*0.33,0.03,z),Vector3(0.84,0.012,0.17),SHELL,Y*(-sign_x*0.59))
 
 func crate(p:Vector3,s:Vector3):
-	var oak:=Color("bd7845")
-	var frame:=Color("84503b")
+	var oak:=Color("a86d43")
+	var frame:=Color("71483a")
 	var m:=p+Y*s.y*0.5
 	k.box(m,s-Vector3.ONE*0.11,oak)
 	for i in [-1,1]:
@@ -181,8 +192,8 @@ func container(p:Vector3,s:Vector3,c:Color):
 			k.box(u+Vector3(j*(s.x*0.41),s.y*0.35,0),Vector3(0.24,0.16,0.05),SUN)
 
 func building(p:Vector3,s:Vector3,theme:String,id:int):
-	var tint:Color = {"blue":Color("6fb7c5"),"sand":Color("eedabc"),"ochre":Color("f0b376")}[theme]
-	var edge:Color = NAVY if theme=="blue" else Color("904a32")
+	var tint:Color = {"blue":Color("7fa8ae"),"sand":Color("dcc7a4"),"ochre":Color("d09b66")}[theme]
+	var edge:Color = NAVY if theme=="blue" else Color("7a4530")
 	k.box(p+Y*s.y/2,s,tint)
 	k.box(p+Y*0.32,Vector3(s.x+0.11,0.64,s.z+0.11),edge)
 	k.box(p+Y*0.76,Vector3(s.x+0.065,0.09,s.z+0.065),WHITE)
@@ -243,7 +254,7 @@ func palm(p:Vector3,h:float):
 		var side:=dir.cross(Y)
 		var rise:=rng.randf_range(0.6,2.6)
 		var length:=rng.randf_range(2.1,4.2)
-		var c:=Color("37764e").lightened(rng.randf_range(0,0.21))
+		var c:=Color("3c6a4a").lightened(rng.randf_range(0,0.19))
 		var prev:=top
 		for j in range(1,7):
 			var frac:=j/6.0
@@ -256,7 +267,7 @@ func palm(p:Vector3,h:float):
 
 func crane(p:Vector3,dir:float):
 	var top:=p+Y*15
-	var c:=Color("f18d32")
+	var c:=Color("c97c3b")
 	for i in [-1,1]:
 		for j in [-1,1]:
 			k.bar(p+Vector3(3*i,0,j*1.1),top+Vector3(i,0,j*1.1),0.53,0.52,c)
