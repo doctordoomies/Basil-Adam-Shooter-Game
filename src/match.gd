@@ -435,14 +435,24 @@ func move_player(dt:float):
 	me.facing = Vector2(-sin(yaw),-cos(yaw))
 	swap = maxf(0,swap-dt)
 	recoil_up = move_toward(recoil_up,0,dt*0.05)
-	me.crouch = move_toward(me.crouch,float(crouching),dt*6)
+	me.crouch = move_toward(me.crouch,float(crouching),dt*5.0)
 	ads = move_toward(ads,float(aiming and me.reload_time<=0 and swap<=0 and me.interaction<=0),dt*7.2)
 	var dir := movement.limit_length().rotated(-yaw)
-	var speed := lerpf(4.9,2.65,ads)*(1.0-0.45*me.crouch)
-	if moving_fast and not aiming and not firing and not crouching: speed=6.7
-	me.vel = me.vel.move_toward(dir*speed,dt*(38.0 if me.lift<0.04 else 12.0))
+	var base_speed := lerpf(4.6,2.6,ads)*(1.0-0.46*me.crouch)
+	if moving_fast and not aiming and not firing and not crouching: base_speed=6.9
+	# Backward penalty.
+	if movement.y>0.1: base_speed*=0.75
+	var speed := base_speed
+	# Separate acceleration (input) and friction (no input).
+	var has_input := movement.length_squared()>0.01
+	var accel:float = 40.0 if has_input else 55.0
+	# Air control: reduced acceleration when airborne.
+	if me.lift>0.04:
+		accel *= 0.35
+	# Landing recovery: brief speed reduction after landing.
+	me.vel = me.vel.move_toward(dir*speed,dt*accel)
 	me.pos = arena.slide(me.pos,me.vel*dt)
-	vertical_speed -= dt*19
+	vertical_speed -= dt*20.6
 	me.lift = maxf(0,me.lift+vertical_speed*dt)
 	if me.lift==0: vertical_speed = 0
 	if me.vel.length()>0.9 and me.lift<=0 and me.step<=0:

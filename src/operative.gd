@@ -37,6 +37,8 @@ var aim_blend := 0.0
 var sprint_blend := 0.0
 var kneel_blend := 0.0
 var clock := 0.0
+var land_dip := 0.0
+var prev_lift := 0.0
 
 func dress(a:Unit):
 	a.model=self
@@ -394,8 +396,13 @@ func pose(a:Unit,has_pack:bool,hidden:bool,dt:=1.0/60.0):
 	var buckle:=sin(clampf(fall/0.55,0.0,1.0)*PI*0.5)*0.72
 	squat=clampf(maxf(squat,buckle),0.0,1.0)*(1.0-kneel)
 	var gait:=1.0-squat
+	# Landing detection.
+	if prev_lift>0.05 and a.lift<=0.01:
+		land_dip=clampf(prev_lift*0.6,0.0,0.12)
+	prev_lift=a.lift
+	land_dip=move_toward(land_dip,0.0,dt*0.15)
 	var bob:=absf(cos(phase))*0.028*stride*gait*(1.0-kneel)+0.004*sin(phase*2.0)*gait
-	body.position=Vector3(0,HIP_Y-0.383*squat-0.45*kneel+bob,0)
+	body.position=Vector3(0,HIP_Y-0.383*squat-0.45*kneel+bob-land_dip,0)
 	# Weapon state blends: shouldered aim, low ready and across-body sprint carry.
 	var firing:=a.alive and (a.flash>0.02 or a.recoil>0.6)
 	var target_aim:=1.0 if (a.alive and (a.aim_id>=0 or firing)) else 0.0
@@ -435,9 +442,16 @@ func pose(a:Unit,has_pack:bool,hidden:bool,dt:=1.0/60.0):
 		legs[i].rotation.z=(0.03+0.07*squat+0.05*kneel)*s
 	# Torso lean, twist, hit flinch and collapse.
 	var flinch:=a.hurt
-	var lean:=-0.07*stride*gait-0.20*sprint*gait-0.28*squat-0.36*kneel+0.22*flinch+0.14*topple
-	var twist:=sin(phase)*0.08*stride*gait+0.16*flinch*sin(float(a.idx)*2.3+0.7)
-	var roll:=sin(phase)*0.045*stride*gait+0.20*flinch*sin(float(a.idx)*1.7+2.1)
+	# Weight shift and strafe lean based on velocity relative to facing.
+	var facing_angle:=atan2(-a.facing.x,-a.facing.y)
+	var vel_local:=a.vel.rotated(-facing_angle)
+	var strafe_lean:=clampf(vel_local.x*0.05,-0.10,0.10)
+	var forward_lean:=clampf(-vel_local.y*0.04,-0.08,0.08)
+	# Breathing: slow sway.
+	var breath:=sin(clock*0.7+float(a.idx)*1.3)*0.015*clampf(1.0-stride*0.6,0.2,1.0)
+	var lean:=-0.07*stride*gait-0.20*sprint*gait-0.28*squat-0.36*kneel+0.22*flinch+0.14*topple+forward_lean+breath
+	var twist:=sin(phase)*0.08*stride*gait+0.16*flinch*sin(float(a.idx)*2.3+0.7)+strafe_lean*0.5
+	var roll:=sin(phase)*0.045*stride*gait+0.20*flinch*sin(float(a.idx)*1.7+2.1)+strafe_lean
 	torso.rotation=Vector3(lean,twist,roll)
 	# Head: level horizon, down on the stock when aiming, slow scan when idle.
 	var scan:=sin(clock*0.55+float(a.idx)*1.37)*0.36*clampf(1.0-stride*1.6,0.0,1.0)*(1.0-aim)*(1.0-kneel)

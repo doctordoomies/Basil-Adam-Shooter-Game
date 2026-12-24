@@ -34,6 +34,10 @@ var mag:Node3D
 var grip:=0.0
 var hz:=0.0
 var reach_z:=0.0
+var last_yaw:=0.0
+var last_pitch:=0.0
+var sway:=Vector2.ZERO
+var breath_phase:=0.0
 var rng:=RandomNumberGenerator.new()
 
 func change(item:int):
@@ -359,8 +363,34 @@ func watch(wrist:Vector3,elbow:Vector3):
 func pose(a,zoom:float,t:float,dt:float,switch:float):
 	change(a.gun)
 	var moving:=clampf(a.vel.length()/5.0,0,1)
+	# Sway: lag behind look movement.
+	var yaw_delta:float=a.facing.angle() if false else 0.0
+	# Use the unit's facing change via stored last_yaw. We derive from a.facing (Vector2).
+	var cur_yaw:float=atan2(-a.facing.x,-a.facing.y)
+	var dy:float=cur_yaw-last_yaw
+	# Wrap to [-pi,pi].
+	while dy>PI: dy-=TAU
+	while dy<-PI: dy+=TAU
+	last_yaw=cur_yaw
+	var cur_pitch:float=0.0
+	# Weapon sway lags behind camera turn.
+	sway.x=lerpf(sway.x,clampf(-dy*2.0,-0.08,0.08),1.0-exp(-dt*9.0))
+	sway.y=lerpf(sway.y,0.0,1.0-exp(-dt*6.0))
+	# Breathing.
+	breath_phase+=dt*(0.3+moving*0.4)
+	var breath_amp:float=lerpf(1.0,1.6,zoom)
+	var breath_y:float=(sin(breath_phase*TAU*0.25)*0.003+sin(breath_phase*TAU*0.41)*0.002)*breath_amp
+	var breath_x:float=sin(breath_phase*TAU*0.31)*0.0015*breath_amp
+	# Bob: figure-eight tied to footstep cadence.
 	var bob:=Vector3(sin(a.walk_phase)*0.011,absf(cos(a.walk_phase))*0.012,sin(t*1.6)*0.0025)*moving
 	bob.y+=0.0028*sin(t*1.88)
+	bob.x+=breath_x
+	bob.y+=breath_y
+	# Strafe tilt: bank weapon into strafe direction.
+	var strafe_tilt:float=0.0
+	# Derive strafe from velocity relative to facing.
+	var local_vel:Vector2=a.vel.rotated(-cur_yaw)
+	strafe_tilt=clampf(local_vel.x*0.04,-0.06,0.06)
 	var loading:=0.0
 	if a.reload_time>0: loading=sin(PI*clampf(1.0-a.reload_time/float(Gear.STOCK[id][6]),0,1))
 	var base:=Vector3(0.22,-0.13,-0.52) if id>=4 else Vector3(0.16,-0.09,-0.44)
@@ -370,10 +400,13 @@ func pose(a,zoom:float,t:float,dt:float,switch:float):
 	var lower:=maxf(switch/0.27,1.0 if a.interaction>0 else 0.0)
 	var push:=maxf(a.flash*0.32,minf(0.03,a.recoil*0.005))
 	var pos:Vector3=base.lerp(aimed,zoom)+bob*(1.0-zoom*0.9)
-	pos+=Vector3(-loading*0.035,-lower*0.30+loading*0.015,push+loading*0.03)
+	pos+=Vector3(-loading*0.035+sway.x*0.02,-lower*0.30+loading*0.015,push+loading*0.03)
+	# Landing dip.
+	if a.lift<0.02 and moving>0.3:
+		pos.y-=0.015*moving
 	if position==Vector3.ZERO: position=pos
 	position=position.lerp(pos,1.0-exp(-dt*38))
-	rotation=hip*(1.0-zoom)+Vector3(push*1.8+0.2*loading-lower*0.5,0.16*loading,0.5*loading)
+	rotation=hip*(1.0-zoom)+Vector3(push*1.8+0.2*loading-lower*0.5+strafe_tilt*0.5,0.16*loading+sway.x,0.5*loading+strafe_tilt)
 	mag.position=Vector3(0,-0.26*pow(loading,3),0)
 	mag.rotation.x=0.12*pow(loading,3)
 	left_arm.position=Vector3(0.015,-0.08,reach_z)*loading

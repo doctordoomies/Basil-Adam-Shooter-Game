@@ -26,6 +26,14 @@ var quality:=1
 var has_focus:=true
 var gun_light:OmniLight3D
 var zoom:=0.0
+var cam_pos:=Vector3.ZERO
+var cam_rot:=Vector3.ZERO
+var cam_initialized:=false
+var breath_phase:=0.0
+var land_dip:=0.0
+var prev_lift:=0.0
+var strafe_roll:=0.0
+var move_sway:=Vector2.ZERO
 
 func _ready():
 	get_window().min_size=Vector2i(960,540)
@@ -293,7 +301,7 @@ func _input(e:InputEvent):
 		KEY_X: activate(4)
 		KEY_SPACE:
 			if me.lift<=0 and phase==Phase.LIVE and me.interaction<=0:
-				vertical_speed=5.65
+				vertical_speed=4.97
 				sound("step")
 
 func deploy():
@@ -328,9 +336,55 @@ func frames(dt:float):
 	var mine:=a==me
 	var heading:=yaw if mine else atan2(-a.facing.x,-a.facing.y)
 	var tilt:=pitch+recoil_up if mine else -0.033
-	var bob:=absf(sin(a.walk_phase))*0.021*minf(1,a.vel.length()/5.0)
-	camera.position=a.eyes()+Vector3.UP*bob
-	camera.rotation=Vector3(tilt,heading,0)
+	# Movement ratios for bob/breathing scale.
+	var speed_ratio:=clampf(a.vel.length()/5.0,0.0,1.0)
+	var ads_ratio:float=ads if mine else 0.0
+	# Landing detection: dip camera on impact.
+	if prev_lift>0.05 and a.lift<=0.01:
+		land_dip=clampf(prev_lift*1.2,0.0,0.05)
+	prev_lift=a.lift
+	land_dip=move_toward(land_dip,0.0,dt*0.15)
+	# Breathing: two detuned sines, amplified by speed and ADS.
+	breath_phase+=dt*(0.3+speed_ratio*0.5)
+	var breath_amp:float=lerpf(1.0,1.7,ads_ratio)*lerpf(0.7,1.3,speed_ratio)
+	var breath_y:float=(sin(breath_phase*TAU*0.25)*0.003+sin(breath_phase*TAU*0.41)*0.002)*breath_amp
+	var breath_x:float=sin(breath_phase*TAU*0.31)*0.0015*breath_amp
+	# Head bob: figure-eight tied to footstep cadence.
+	var bob_amp:float=speed_ratio*(1.0-ads_ratio*0.7)
+	if a.crouch>0.5: bob_amp*=0.35
+	var bob_x:float=sin(a.walk_phase)*0.016*bob_amp
+	var bob_y:float=-absf(cos(a.walk_phase))*0.020*bob_amp
+	# Strafe roll: bank into strafe direction.
+	var strafe_input:float=0.0
+	if mine: strafe_input=movement.x
+	var target_roll:float=strafe_input*0.05
+	strafe_roll=lerpf(strafe_roll,target_roll,1.0-exp(-dt*6.0))
+	# Movement sway (weight shift): lean into movement direction.
+	var move_dir:=Vector2.ZERO
+	if mine: move_dir=movement.limit_length()
+	var sway_target_x:float=move_dir.y*0.012
+	var sway_target_z:float=move_dir.x*0.010
+	move_sway.x=lerpf(move_sway.x,sway_target_x,1.0-exp(-dt*4.0))
+	move_sway.y=lerpf(move_sway.y,sway_target_z,1.0-exp(-dt*4.0))
+	# Target camera position and rotation.
+	var target_pos:Vector3=a.eyes()+Vector3(bob_x+breath_x+move_sway.y, bob_y+breath_y-land_dip, 0)
+	var target_rot:Vector3=Vector3(tilt+move_sway.x*0.4-land_dip*0.6, heading, strafe_roll)
+	# Initialize smoothed state on first frame.
+	if not cam_initialized:
+		cam_pos=target_pos
+		cam_rot=target_rot
+		cam_initialized=true
+	# Bodycam lag: exponential smoothing, frame-rate independent.
+	# Yaw is faster for aiming; pitch and position lag more for body feel.
+	var pos_tau:float=0.09
+	var yaw_tau:float=0.04
+	var pitch_tau:float=0.07
+	cam_pos=cam_pos.lerp(target_pos,1.0-exp(-dt/pos_tau))
+	cam_rot.x=lerpf(cam_rot.x,target_rot.x,1.0-exp(-dt/pitch_tau))
+	cam_rot.y=lerpf(cam_rot.y,target_rot.y,1.0-exp(-dt/yaw_tau))
+	cam_rot.z=lerpf(cam_rot.z,target_rot.z,1.0-exp(-dt/pitch_tau))
+	camera.position=cam_pos
+	camera.rotation=cam_rot
 	zoom=ads if mine and a.alive else 0
 	camera.fov=lerpf(73.0,Gear.STOCK[a.gun][8],zoom)
 	for b in units:
