@@ -1,0 +1,13 @@
+operator.glb — tactical operator mesh for Breakwater
+
+Source: "Special Forces Soldier" by mint.gg (CC0 1.0 Universal, public domain).
+https://mint.gg/free-3d-models/special-forces-soldier
+
+Changes made with Blender:
+- Mesh cut into 12 rigid body parts at the joints (head, torso, thighs,
+  shins, feet, upper and lower arms).
+- Arms straightened from the A-pose so the procedural IK arms can drive them.
+- Dark joint cover shells added at shoulders, elbows, knees and hips.
+- Nodes named to match the operative rig; pivots set to the rig joints.
+
+No attribution is required by the CC0 licence.

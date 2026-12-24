@@ -18,6 +18,7 @@ const KNEE_X:=0.105
 const GRIP:=Vector3(0,-0.115,0.125)
 const HANDGUARD:=Vector3(0,-0.03,-0.235)
 const MUZZLE:=Vector3(0,0.005,-0.60)
+const OPERATOR_GLB:="res://assets/operators/operator.glb"
 
 var body := Node3D.new()
 var legs: Array[Node3D]=[]
@@ -41,6 +42,102 @@ func dress(a:Unit):
 	a.model=self
 	team_color=Color("29edca") if a.team==0 else Color("ff4544")
 	shoulder=Color("1d7f89") if a.team==0 else Color("b23a42")
+	if not dress_asset(a):
+		dress_procedural(a)
+
+## Detailed textured operator mesh (assets/operators/operator.glb): a CC0
+## special forces model cut into rigid parts at the joints and mounted on the
+## procedural rig, so pose() and the IK arms drive it the same way.
+func dress_asset(a:Unit)->bool:
+	if not ResourceLoader.exists(OPERATOR_GLB): return false
+	var scene:PackedScene=load(OPERATOR_GLB)
+	if scene==null: return false
+	var inst:=scene.instantiate()
+	var nodes:={}
+	for n in inst.find_children("*","Node3D",true,false):
+		nodes[String(n.name)]=n
+	var names:=["Torso","Head","Thigh_R","Thigh_L","Shin_R","Shin_L","Foot_R","Foot_L","UpperArm_R","UpperArm_L","LowerArm_R","LowerArm_L"]
+	for key in names:
+		if not nodes.has(key):
+			inst.free()
+			return false
+	# Rig nodes in the same layout as the procedural body.
+	add_child(body)
+	body.position=Vector3(0,HIP_Y,0)
+	legs=[]; knees=[]; feet=[]; upper=[]; lower=[]
+	for i in 2:
+		var s:=1.0 if i==0 else -1.0
+		var leg:=Node3D.new()
+		body.add_child(leg)
+		leg.position=Vector3(KNEE_X*s,0,0)
+		legs.append(leg)
+		var knee:=Node3D.new()
+		leg.add_child(knee)
+		knee.position=Vector3(0,-0.43,0)
+		knees.append(knee)
+		var foot:=Node3D.new()
+		knee.add_child(foot)
+		foot.position=Vector3(0,-0.42,0)
+		feet.append(foot)
+	body.add_child(torso)
+	torso.add_child(head)
+	head.position=Vector3(0,0.66,0)
+	torso.add_child(gun)
+	for i in 2:
+		var up:=Node3D.new()
+		torso.add_child(up)
+		upper.append(up)
+		var lo:=Node3D.new()
+		torso.add_child(lo)
+		lower.append(lo)
+	var targets:={"Torso":torso,"Head":head,"Thigh_R":legs[0],"Thigh_L":legs[1],"Shin_R":knees[0],"Shin_L":knees[1],"Foot_R":feet[0],"Foot_L":feet[1],"UpperArm_R":upper[0],"UpperArm_L":upper[1],"LowerArm_R":lower[0],"LowerArm_L":lower[1]}
+	# Attackers get a cool tint, defenders a warm tan tint, over the same mesh.
+	var tint:=Color(0.92,0.99,1.0) if a.team==0 else Color(1.0,0.90,0.80)
+	for key in names:
+		var n:Node3D=nodes[key]
+		n.get_parent().remove_child(n)
+		targets[key].add_child(n)
+		n.position=Vector3.ZERO
+		n.rotation=Vector3.ZERO
+		if n is MeshInstance3D:
+			for si in n.mesh.get_surface_count():
+				var m:Material=n.mesh.surface_get_material(si)
+				if m is BaseMaterial3D and m.albedo_texture!=null:
+					var mm:BaseMaterial3D=m.duplicate()
+					mm.albedo_color=tint
+					mm.cull_mode=BaseMaterial3D.CULL_DISABLED
+					n.set_surface_override_material(si,mm)
+	inst.free()
+	# Team armbands on both upper arms, chest and helmet patches.
+	for i in 2:
+		var band:=Kit.new(upper[i])
+		band.tube(Vector3(0,-0.195,0),0.066,0.036,team_color,Vector3.ZERO,14)
+		band.flush()
+	var k:=Kit.new(torso)
+	k.box(Vector3(0,0.385,-0.178),Vector3(0.075,0.03,0.018),team_color,Vector3.ZERO,2)
+	k.flush()
+	# Carbine, charge pack and muzzle flash work like before.
+	k=Kit.new(gun)
+	gun_model(k)
+	k.flush()
+	torso.add_child(pack)
+	pack.position=Vector3(0,0.34,0.27)
+	k=Kit.new(pack)
+	k.box(Vector3(0,0,0),Vector3(0.3,0.32,0.125),Color("e78725"))
+	k.box(Vector3(0,0.015,0.07),Vector3(0.19,0.12,0.02),Color("fff5aa"),Vector3.ZERO,2)
+	k.box(Vector3(0,0.07,0.0),Vector3(0.31,0.05,0.14),Color("2a2f2c"))
+	k.box(Vector3(-0.09,0.15,0.0),Vector3(0.02,0.02,0.02),team_color,Vector3.ZERO,2)
+	k.flush()
+	torso.add_child(flash)
+	k=Kit.new(flash,2)
+	k.ell(Vector3.ZERO,Vector3(0.19,0.18,0.42),Color("ffda68"))
+	k.ell(Vector3(0,0,-0.08),Vector3(0.1,0.1,0.36),Color("fff6c0"))
+	k.flush()
+	flash.visible=false
+	pose(a,false,false,0.016)
+	return true
+
+func dress_procedural(a:Unit):
 	var skin:Color=SKIN_TONES[a.idx % SKIN_TONES.size()]
 	var cloth:=Color("4f5a4c") if a.team==0 else Color("5d4d40")
 	var pants:=Color("39433b") if a.team==0 else Color("443a32")
